@@ -1,3 +1,13 @@
+"""Black-76 in numpy, SVI, and the profit and loss of Deribit's bitcoin-settled options.
+
+An option pays max(S - K, 0) / S bitcoin and its price is quoted in bitcoin. With F the forward for its expiry,
+the bitcoin price is Black(F, K) / F. Its dollar value is that times the index S.
+
+Two hedges follow, one for each way of keeping score:
+  dollars: dV_usd/dS = N(d1), so hold -N(d1) bitcoin of exposure.
+  bitcoin: S dV_btc/dS = N(d1) - V_btc, the premium-adjusted delta. The premium itself is bitcoin the holder has already spent.
+A perpetual future with a notional of n dollars pays n (1/S0 - 1/S1) bitcoin, which is n (S1/S0 - 1) dollars at S1.
+"""
 import numpy as np
 from scipy.special import ndtr
 
@@ -29,3 +39,15 @@ def implied(sign, forward, strike, years, price):
             vol = np.where((step > low) & (step < high), step, (low + high) / 2)
         p = black(side, forward, strike, years, vol)[0]
     return np.where((target > 0) & (np.abs(p - target) < 1e-7 * forward), vol, np.nan)
+
+
+def implied_forward(sign, strike, years, vol, price_btc, near):
+    """The forward that makes Black's bitcoin price match, found by Newton's method starting from `near`."""
+    f = np.asarray(near, float).copy()
+    with np.errstate(all="ignore"):
+        for _ in range(12):
+            p, delta, _, _, _ = black(sign, f, strike, years, vol)
+            slope = (delta - p / f) / f  # the premium-adjusted delta again
+            f = np.clip(f - (p / f - price_btc) / slope, 0.7 * near, 1.5 * near)
+        p = black(sign, f, strike, years, vol)[0]
+    return np.where(np.abs(p / f - price_btc) < 1e-8, f, np.nan)
