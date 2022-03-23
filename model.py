@@ -51,3 +51,13 @@ def implied_forward(sign, strike, years, vol, price_btc, near):
             f = np.clip(f - (p / f - price_btc) / slope, 0.7 * near, 1.5 * near)
         p = black(sign, f, strike, years, vol)[0]
     return np.where(np.abs(p / f - price_btc) < 1e-8, f, np.nan)
+
+
+def option_pnl_usd(v0, s0, v1, s1):
+    """Dollar gain on one long option bought with v0 bitcoin and worth v1 bitcoin later."""
+    return v1 * s1 - v0 * s0
+
+
+def perp_pnl_btc(btc, s0, s1):
+    """Bitcoin gain on an inverse perpetual whose exposure was `btc` bitcoin (notional btc * s0 dollars) when opened."""
+    return btc * s0 * (1 / s0 - 1 / s1)
