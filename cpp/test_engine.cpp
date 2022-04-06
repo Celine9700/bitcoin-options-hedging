@@ -1,4 +1,5 @@
 #include "black76.hpp"
+#include "svi.hpp"
 
 #include <iostream>
 
@@ -7,6 +8,10 @@ int failures = 0, checks = 0;
 void near(double got, double want, double tolerance, const char* what) {
     ++checks;
     if (!(std::abs(got - want) <= tolerance)) ++failures, std::cerr << what << ": got " << got << ", want " << want << '\n';
+}
+void yes(bool ok, const char* what) {
+    ++checks;
+    if (!ok) ++failures, std::cerr << what << '\n';
 }
 using black76::Type;
 }  // namespace
@@ -23,6 +28,15 @@ int main() {
                 near(c.delta, (at(Type::call, 100.001, vol).price - at(Type::call, 99.999, vol).price) / 0.002, 1e-6, "Black delta");
                 near(c.vega, (at(Type::call, 100, vol + 1e-5).price - at(Type::call, 100, vol - 1e-5).price) / 2e-5, 1e-5, "Black vega");
             }
+    {
+        const svi::Svi good{0.02, 0.1, -0.3, 0.02, 0.15};
+        yes(svi::check(good, nullptr).free(), "a mild curve has no butterfly");
+        // Axel Vogt's well-known curve, which does have one.
+        yes(svi::check({-0.0410, 0.1331, 0.3060, 0.3586, 0.4153}, nullptr).least_density < 0, "Vogt's curve is caught");
+        auto lower = good;
+        lower.a -= 0.001;
+        yes(!svi::check(good, &lower).free(), "falling variance is caught");
+    }
     std::cout << checks << " checks, " << failures << " failures\n";
     return failures != 0;
 }
