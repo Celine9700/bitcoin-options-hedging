@@ -99,4 +99,40 @@ Vec minimise(F&& f, Vec x, double size, int steps) {
     return s[0].second;
 }
 
+// Weighted least squares in volatility. Infeasible curves pay a penalty.
+inline Svi fit(const std::vector<Point>& points, double years, const Svi* after) {
+    if (points.size() < 6) throw std::invalid_argument("at least six points are needed for five parameters");
+    // Free variables: log of the lowest variance, log b, atanh rho, m, log sigma. All real numbers are allowed.
+    const auto decode = [](const Vec& x) {
+        const double b = std::exp(x[1]), rho = std::tanh(x[2]), sigma = std::exp(x[4]);
+        return Svi{std::exp(x[0]) - b * sigma * std::sqrt(1 - rho * rho), b, rho, x[3], sigma};
+    };
+    double lowest = points[0].vol, total = 0;
+    for (const auto& p : points) lowest = std::min(lowest, p.vol), total += p.weight;
+    const auto loss = [&](const Vec& x) {
+        const Svi s = decode(x);
+        double error = 0, broken = 0;
+        for (const auto& p : points) {
+            const double d = s.volatility(p.k, years) - p.vol;
+            error += p.weight * d * d / total;
+        }
+        const Arbitrage a = check(s, after, kStep);
+        const auto below = [&](double value, double margin) { broken += std::max(0.0, margin - value); };
+        below(a.least_density, 1e-3);
+        if (after) below(a.least_calendar / years, 1e-4);
+        below(2 - a.wing_slope, 1e-3);
+        const double out = error + broken;
+        return std::isfinite(out) ? out : 1e9;
+    };
+    Vec best{};
+    double least = std::numeric_limits<double>::infinity();
+    const double root = lowest * std::sqrt(years);
+    for (const double skew : {-0.4, 0.4}) {
+        Vec x{std::log(root * root), std::log(0.5 * root), skew, 0, std::log(std::max(2 * root, 0.02))};
+        for (const double size : {0.3, 0.1, 0.03}) x = minimise(loss, x, size, 400);  // restarts escape a flat simplex
+        if (const double l = loss(x); l < least) least = l, best = x;
+    }
+    return decode(best);
+}
+
 }  // namespace svi
