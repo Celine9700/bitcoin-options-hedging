@@ -36,6 +36,12 @@ int main() {
         auto lower = good;
         lower.a -= 0.001;
         yes(!svi::check(good, &lower).free(), "falling variance is caught");
+        std::vector<svi::Point> points;
+        for (int i = -8; i <= 8; ++i) points.push_back({0.05 * i, good.volatility(0.05 * i, 0.1), 1});
+        const auto s = svi::fit(points, 0.1, nullptr);
+        for (const auto& p : points) near(s.volatility(p.k, 0.1), p.vol, 2e-3, "SVI recovers its own curve");
+        const auto held = svi::fit(points, 0.1, &lower);
+        yes(svi::check(held, &lower).free(), "the fit respects the later expiry");
     }
     std::cout << checks << " checks, " << failures << " failures\n";
     return failures != 0;
