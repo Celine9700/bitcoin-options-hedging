@@ -53,6 +53,16 @@ def implied_forward(sign, strike, years, vol, price_btc, near):
     return np.where(np.abs(p / f - price_btc) < 1e-8, f, np.nan)
 
 
+def svi_variance(p, k):
+    a, b, rho, m, sigma = p
+    return a + b * (rho * (k - m) + np.hypot(k - m, sigma))
+
+
+def svi_slope(p, k):
+    _, b, rho, m, sigma = p
+    return b * (rho + (k - m) / np.hypot(k - m, sigma))
+
+
 def option_pnl_usd(v0, s0, v1, s1):
     """Dollar gain on one long option bought with v0 bitcoin and worth v1 bitcoin later."""
     return v1 * s1 - v0 * s0
