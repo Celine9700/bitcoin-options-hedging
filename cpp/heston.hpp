@@ -42,4 +42,28 @@ inline double mean_variance(const Params& p, double t) {  // average expected va
     return p.theta + (p.v0 - p.theta) * (x > 1e-8 ? -std::expm1(-x) / x : 1.0);
 }
 
+template <int N>
+struct Rule {  // Gauss-Legendre on [0, 1]
+    std::array<double, N> x{}, w{};
+    Rule() {
+        for (int i = 0; i < N; ++i) {
+            double z = std::cos(std::numbers::pi * (i + 0.75) / (N + 0.5)), slope = 1;
+            for (int it = 0; it < 100; ++it) {
+                double p0 = 1, p1 = 0;
+                for (int j = 0; j < N; ++j) {
+                    const double p2 = p1;
+                    p1 = p0;
+                    p0 = ((2 * j + 1) * z * p1 - j * p2) / (j + 1);
+                }
+                slope = N * (z * p0 - p1) / (z * z - 1);
+                const double step = p0 / slope;
+                z -= step;
+                if (std::abs(step) < 1e-15) break;
+            }
+            x[static_cast<std::size_t>(i)] = (1 - z) / 2;
+            w[static_cast<std::size_t>(i)] = 1 / ((1 - z * z) * slope * slope);
+        }
+    }
+};
+
 }  // namespace heston
