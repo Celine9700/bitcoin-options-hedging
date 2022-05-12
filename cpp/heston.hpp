@@ -66,4 +66,59 @@ struct Rule {  // Gauss-Legendre on [0, 1]
     }
 };
 
+// Everything about one expiry that does not depend on the strike.
+struct Slice {
+    struct Node {
+        double u;
+        Complex diff, dv;  // weighted: characteristic function minus Black's, and its v0 derivative
+    };
+    std::vector<Node> nodes;
+    double deviation = 0;
+
+    // `width` is the widest |k| to be priced and `tail` the size at which the integrand may be dropped.
+    Slice(const Params& p, double t, double width, double tail) {
+        static const Rule<16> rule;
+        const double w = mean_variance(p, t) * t;
+        deviation = std::sqrt(w);
+        const auto size = [&](double u) {
+            const auto [a, b] = exponent(p, {u, -0.5}, t);
+            return std::max(std::exp((a + b * p.v0).real()), std::exp(-0.5 * w * u * u));
+        };
+        double top = 4 / deviation;
+        while (size(top) / (top * top + 0.25) > tail && top < 1e6) top *= 1.3;  // the integrand also falls with 1/u^2
+        // Panels short enough for both the decay and the oscillation exp(-iuk).
+        const int panels = std::clamp(static_cast<int>(std::ceil(std::max(top * width / 8, top * deviation / 6))), 2, 400);
+        const double length = top / panels;
+        nodes.reserve(static_cast<std::size_t>(panels) * 16);
+        for (int j = 0; j < panels; ++j)
+            for (std::size_t i = 0; i < 16; ++i) {
+                const double u = (j + rule.x[i]) * length, q = u * u + 0.25;
+                const auto [a, b] = exponent(p, {u, -0.5}, t);
+                const Complex phi = std::exp(a + b * p.v0);
+                const double weight = rule.w[i] * length / q / std::numbers::pi;
+                nodes.push_back({u, weight * (phi - std::exp(-0.5 * w * q)), weight * phi * b});
+            }
+    }
+
+    // Lewis's formula with Black's model as control: only the difference between the two is integrated.
+    Value call(double forward, double strike) const {
+        const double k = std::log(strike / forward), root = std::exp(0.5 * k);
+        double sum = 0, slope = 0, dv = 0;
+        for (const auto& n : nodes) {
+            const double c = std::cos(n.u * k), s = std::sin(n.u * k);
+            const double re = n.diff.real() * c + n.diff.imag() * s;  // real part of exp(-iuk) diff
+            sum += re;
+            slope += n.u * (n.diff.imag() * c - n.diff.real() * s);  // its derivative in k
+            dv += n.dv.real() * c + n.dv.imag() * s;
+        }
+        const auto black = black76::value({black76::Type::call, forward, strike, 1, 1}, deviation);
+        // price = black - F root sum, and for a function F g(k) the forward delta is g - g'(k).
+        return {black.price - forward * root * sum, black.delta - root * (sum - (0.5 * sum + slope)), -forward * root * dv};
+    }
+};
+
+inline Value call(const Params& p, double forward, double strike, double years, double tail = 1e-14) {
+    return Slice(p, years, std::abs(std::log(strike / forward)), tail).call(forward, strike);
+}
+
 }  // namespace heston
