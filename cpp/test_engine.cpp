@@ -1,4 +1,4 @@
-#include "black76.hpp"
+#include "heston.hpp"
 #include "svi.hpp"
 
 #include <iostream>
@@ -28,6 +28,38 @@ int main() {
                 near(c.delta, (at(Type::call, 100.001, vol).price - at(Type::call, 99.999, vol).price) / 0.002, 1e-6, "Black delta");
                 near(c.vega, (at(Type::call, 100, vol + 1e-5).price - at(Type::call, 100, vol - 1e-5).price) / 2e-5, 1e-5, "Black vega");
             }
+
+    // Reference prices published by Alan Lewis: S = 100, r = 1%, q = 2%, one year.
+    {
+        const heston::Params p{0.04, 4, 0.25, 1, -0.5};
+        const double forward = 100 * std::exp(-0.01), discount = std::exp(-0.01);
+        const std::array<std::array<double, 3>, 5> reference{{{80, 26.774758743998854, 7.958878113256768},
+                                                              {90, 20.933349000596710, 12.017966707346304},
+                                                              {100, 16.070154917028834, 17.055270961270109},
+                                                              {110, 12.132211516709845, 23.017825898442800},
+                                                              {120, 9.024913483457836, 29.811026202682471}}};
+        for (const auto& [strike, call, put] : reference) {
+            const auto v = heston::call(p, forward, strike, 1);
+            near(discount * v.price, call, 1e-10, "Heston published call");
+            near(discount * (v.price - forward + strike), put, 1e-10, "Heston published put");
+        }
+    }
+    for (const auto& p : {heston::Params{0.3, 3, 0.35, 1.5, -0.3}, heston::Params{0.5, 15, 0.3, 6, 0.4}})
+        for (const double years : {3 / 365., 30 / 365., 0.7})
+            for (const double strike : {0.8, 1.0, 1.25}) {
+                const auto v = heston::call(p, 1, strike, years);
+                const double h = 1e-4;
+                near(v.delta, (heston::call(p, 1 + h, strike, years).price - heston::call(p, 1 - h, strike, years).price) / (2 * h), 1e-6, "Heston delta");
+                auto up = p, down = p;
+                up.v0 += h, down.v0 -= h;
+                near(v.dv, (heston::call(up, 1, strike, years).price - heston::call(down, 1, strike, years).price) / (2 * h), 1e-6, "Heston dv");
+            }
+    for (const double strike : {0.7, 1.0, 1.4}) {  // almost constant variance
+        const auto v = heston::call({0.36, 1, 0.36, 1e-3, 0}, 1, strike, 0.5);
+        const auto b = black76::value({Type::call, 1, strike, 1, 0.5}, 0.6);
+        near(v.price, b.price, 1e-6, "Heston limit price");
+        near(v.delta, b.delta, 1e-5, "Heston limit delta");
+    }
     {
         const svi::Svi good{0.02, 0.1, -0.3, 0.02, 0.15};
         yes(svi::check(good, nullptr).free(), "a mild curve has no butterfly");
