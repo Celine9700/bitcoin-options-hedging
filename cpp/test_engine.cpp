@@ -44,6 +44,22 @@ int main() {
             near(discount * (v.price - forward + strike), put, 1e-10, "Heston published put");
         }
     }
+    for (const auto& p : {heston::Params{0.3, 3, 0.35, 1.5, -0.3}, heston::Params{0.5, 15, 0.3, 6, 0.4}})
+        for (const double years : {3 / 365., 30 / 365., 0.7})
+            for (const double strike : {0.8, 1.0, 1.25}) {
+                const auto v = heston::call(p, 1, strike, years);
+                const double h = 1e-4;
+                near(v.delta, (heston::call(p, 1 + h, strike, years).price - heston::call(p, 1 - h, strike, years).price) / (2 * h), 1e-6, "Heston delta");
+                auto up = p, down = p;
+                up.v0 += h, down.v0 -= h;
+                near(v.dv, (heston::call(up, 1, strike, years).price - heston::call(down, 1, strike, years).price) / (2 * h), 1e-6, "Heston dv");
+            }
+    for (const double strike : {0.7, 1.0, 1.4}) {  // almost constant variance
+        const auto v = heston::call({0.36, 1, 0.36, 1e-3, 0}, 1, strike, 0.5);
+        const auto b = black76::value({Type::call, 1, strike, 1, 0.5}, 0.6);
+        near(v.price, b.price, 1e-6, "Heston limit price");
+        near(v.delta, b.delta, 1e-5, "Heston limit delta");
+    }
     {
         const svi::Svi good{0.02, 0.1, -0.3, 0.02, 0.15};
         yes(svi::check(good, nullptr).free(), "a mild curve has no butterfly");
