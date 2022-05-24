@@ -43,6 +43,9 @@ int main() {
             near(discount * v.price, call, 1e-10, "Heston published call");
             near(discount * (v.price - forward + strike), put, 1e-10, "Heston published put");
         }
+        const std::vector<double> strikes{80, 100, 120};
+        const auto mc = heston::simulate(p, forward, strikes, 1, 100, 60000, 7);
+        for (std::size_t i = 0; i < 3; ++i) near(mc[i].mean, heston::call(p, forward, strikes[i], 1).price, 4 * mc[i].error + 0.01, "Heston Monte Carlo");
     }
     for (const auto& p : {heston::Params{0.3, 3, 0.35, 1.5, -0.3}, heston::Params{0.5, 15, 0.3, 6, 0.4}})
         for (const double years : {3 / 365., 30 / 365., 0.7})

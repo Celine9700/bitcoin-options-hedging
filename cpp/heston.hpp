@@ -121,4 +121,49 @@ inline Value call(const Params& p, double forward, double strike, double years, 
     return Slice(p, years, std::abs(std::log(strike / forward)), tail).call(forward, strike);
 }
 
+struct Estimate {
+    double mean, error;
+};
+
+// Call prices by simulation (Andersen 2008, central discretisation). Shares no code with the integral above.
+inline std::vector<Estimate> simulate(const Params& p, double forward, const std::vector<double>& strikes, double years, int steps,
+                                      int paths, std::uint64_t seed) {
+    std::mt19937_64 engine(seed);
+    std::normal_distribution<double> normal;
+    std::uniform_real_distribution<double> uniform;
+    const double h = years / steps, e = std::exp(-p.kappa * h);
+    const double k1 = 0.5 * h * (p.kappa * p.rho / p.xi - 0.5) - p.rho / p.xi, k2 = 0.5 * h * (p.kappa * p.rho / p.xi - 0.5) + p.rho / p.xi;
+    const double k0 = -p.rho * p.kappa * p.theta / p.xi * h, k3 = 0.5 * h * (1 - p.rho * p.rho);
+    std::vector<double> sum(strikes.size()), square(strikes.size());
+    for (int n = 0; n < paths; ++n) {
+        double v = p.v0, x = 0;
+        for (int s = 0; s < steps; ++s) {
+            const double m = p.theta + (v - p.theta) * e;
+            const double s2 = v * p.xi * p.xi * e / p.kappa * (1 - e) + p.theta * p.xi * p.xi / (2 * p.kappa) * (1 - e) * (1 - e);
+            const double psi = s2 / (m * m);
+            double next;
+            if (psi <= 1.5) {
+                const double b2 = 2 / psi - 1 + std::sqrt(2 / psi) * std::sqrt(2 / psi - 1), z = std::sqrt(b2) + normal(engine);
+                next = m / (1 + b2) * z * z;
+            } else {
+                const double q = (psi - 1) / (psi + 1), beta = (1 - q) / m, u = uniform(engine);
+                next = u <= q ? 0 : std::log((1 - q) / (1 - u)) / beta;
+            }
+            x += k0 + k1 * v + k2 * next + std::sqrt(k3 * (v + next)) * normal(engine);
+            v = next;
+        }
+        const double end = forward * std::exp(x);
+        for (std::size_t i = 0; i < strikes.size(); ++i) {
+            const double pay = std::max(end - strikes[i], 0.0) - (end - forward);  // the forward itself is the control
+            sum[i] += pay, square[i] += pay * pay;
+        }
+    }
+    std::vector<Estimate> out;
+    for (std::size_t i = 0; i < strikes.size(); ++i) {
+        const double mean = sum[i] / paths;
+        out.push_back({mean, std::sqrt((square[i] / paths - mean * mean) / paths)});
+    }
+    return out;
+}
+
 }  // namespace heston
