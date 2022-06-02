@@ -121,6 +121,123 @@ inline Value call(const Params& p, double forward, double strike, double years, 
     return Slice(p, years, std::abs(std::log(strike / forward)), tail).call(forward, strike);
 }
 
+struct Quote {
+    double years, k, vol, weight;
+};
+
+struct Fit {
+    Params p;
+    double rmse_vol;
+    int iterations;
+    bool at_bound;
+};
+
+inline constexpr std::array<double, 5> kLow{0.0025, 0.1, 0.0025, 0.05, -0.95}, kHigh{6.0, 40.0, 4.0, 12.0, 0.95};
+
+// Levenberg-Marquardt on price errors divided by Black vega, which are volatility errors to first order.
+// Quotes must be sorted by expiry.
+inline Fit calibrate(const std::vector<Quote>& quotes) {
+    if (quotes.size() < 10) throw std::invalid_argument("too few quotes to calibrate");
+    using Vec = std::array<double, 5>;
+    struct Target {
+        double strike, price, scale;
+    };
+    std::vector<Target> targets;
+    double total = 0, level = 0;
+    for (const auto& q : quotes) total += q.weight, level += q.weight * q.vol * q.vol;
+    level /= total;
+    for (const auto& q : quotes) {
+        const auto b = black76::value({black76::Type::call, 1, std::exp(q.k), 1, q.years}, q.vol);
+        targets.push_back({std::exp(q.k), b.price, std::sqrt(q.weight / total) / b.vega});
+    }
+    const auto decode = [](const Vec& x) {  // a smooth map from all real numbers into the bounds
+        const auto at = [&](std::size_t i, bool logs) {
+            const double s = 1 / (1 + std::exp(-x[i]));
+            return logs ? kLow[i] * std::pow(kHigh[i] / kLow[i], s) : kLow[i] + (kHigh[i] - kLow[i]) * s;
+        };
+        return Params{at(0, true), at(1, true), at(2, true), at(3, true), at(4, false)};
+    };
+    const auto encode = [](const Params& p) {
+        const Vec v{p.v0, p.kappa, p.theta, p.xi, p.rho};
+        Vec x;
+        for (std::size_t i = 0; i < 5; ++i) {
+            const double s = i < 4 ? std::log(v[i] / kLow[i]) / std::log(kHigh[i] / kLow[i]) : (v[i] - kLow[i]) / (kHigh[i] - kLow[i]);
+            const double c = std::clamp(s, 0.02, 0.98);
+            x[i] = std::log(c / (1 - c));
+        }
+        return x;
+    };
+    const auto residuals = [&](const Vec& x, std::vector<double>& r) {
+        const Params p = decode(x);
+        r.resize(quotes.size());
+        double sum = 0;
+        for (std::size_t i = 0; i < quotes.size();) {
+            std::size_t end = i;
+            double width = 0;
+            for (; end < quotes.size() && quotes[end].years == quotes[i].years; ++end) width = std::max(width, std::abs(quotes[end].k));
+            const Slice s(p, quotes[i].years, width, 1e-7);
+            for (; i < end; ++i) {
+                r[i] = (s.call(1, targets[i].strike).price - targets[i].price) * targets[i].scale;
+                sum += r[i] * r[i];
+            }
+        }
+        return std::isfinite(sum) ? sum : 1e9;
+    };
+    Vec best{};
+    double least = std::numeric_limits<double>::infinity();
+    int used = 0;
+    for (const auto& start : {Params{level, 3, level, 1.5, -0.1}, Params{level, 12, level, 4, -0.1}}) {
+        Vec x = encode(start);
+        std::vector<double> r, moved;
+        std::array<std::vector<double>, 5> jac;
+        double now = residuals(x, r), damping = 1e-2;
+        for (int it = 0; it < 60; ++it, ++used) {
+            for (std::size_t j = 0; j < 5; ++j) {
+                Vec y = x;
+                y[j] += 1e-5;
+                residuals(y, jac[j]);
+                for (std::size_t i = 0; i < r.size(); ++i) jac[j][i] = (jac[j][i] - r[i]) / 1e-5;
+            }
+            std::array<std::array<double, 6>, 5> normal{};
+            for (std::size_t a = 0; a < 5; ++a) {
+                for (std::size_t b = 0; b < 5; ++b)
+                    for (std::size_t i = 0; i < r.size(); ++i) normal[a][b] += jac[a][i] * jac[b][i];
+                for (std::size_t i = 0; i < r.size(); ++i) normal[a][5] -= jac[a][i] * r[i];
+            }
+            bool improved = false;
+            double gain = 0;
+            for (int attempt = 0; attempt < 10 && !improved; ++attempt) {
+                auto m = normal;
+                for (std::size_t a = 0; a < 5; ++a) m[a][a] += damping * (m[a][a] + 1e-9);
+                for (std::size_t c = 0; c < 5; ++c) {  // elimination with row exchange
+                    std::size_t pivot = c;
+                    for (std::size_t a = c + 1; a < 5; ++a)
+                        if (std::abs(m[a][c]) > std::abs(m[pivot][c])) pivot = a;
+                    std::swap(m[c], m[pivot]);
+                    for (std::size_t a = 0; a < 5; ++a)
+                        if (a != c)
+                            for (std::size_t f = m[a][c] == 0 ? 0 : 1, b = 5; f == 1 && b + 1 > c; --b) m[a][b] -= m[a][c] / m[c][c] * m[c][b];
+                }
+                Vec y = x;
+                for (std::size_t a = 0; a < 5; ++a) y[a] = std::clamp(x[a] + std::clamp(m[a][5] / m[a][a], -2.0, 2.0), -8.0, 8.0);
+                const double next = residuals(y, moved);
+                if (next < now) {
+                    gain = (now - next) / now;
+                    x = y, now = next, r = moved, improved = true;
+                    damping = std::max(damping / 5, 1e-9);
+                } else {
+                    damping *= 5;
+                }
+            }
+            if (!improved || gain < 1e-6) break;
+        }
+        if (now < least) least = now, best = x;
+    }
+    bool bound = false;
+    for (const double x : best) bound = bound || std::abs(x) > 5;
+    return {decode(best), std::sqrt(least), used, bound};
+}
+
 struct Estimate {
     double mean, error;
 };
