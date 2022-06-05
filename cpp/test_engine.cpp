@@ -63,6 +63,20 @@ int main() {
         near(v.price, b.price, 1e-6, "Heston limit price");
         near(v.delta, b.delta, 1e-5, "Heston limit delta");
     }
+    {  // calibration recovers the prices that made the quotes
+        const heston::Params p{0.25, 3, 0.35, 1.8, -0.25};
+        std::vector<heston::Quote> quotes;
+        for (const double t : {5 / 365., 20 / 365., 60 / 365., 180 / 365.})
+            for (int i = -6; i <= 6; ++i) {
+                const double k = 0.35 * i * std::sqrt(t);
+                quotes.push_back({t, k, black76::implied_volatility({Type::call, 1, std::exp(k), 1, t}, heston::call(p, 1, std::exp(k), t).price), 1});
+            }
+        const auto f = heston::calibrate(quotes);
+        yes(f.rmse_vol < 1e-4, "Heston calibration error");
+        near(f.p.v0, p.v0, 2e-3, "Heston calibration v0");
+        near(f.p.rho, p.rho, 1e-2, "Heston calibration rho");
+        near(f.p.xi, p.xi, 0.05, "Heston calibration xi");
+    }
     {
         const svi::Svi good{0.02, 0.1, -0.3, 0.02, 0.15};
         yes(svi::check(good, nullptr).free(), "a mild curve has no butterfly");
