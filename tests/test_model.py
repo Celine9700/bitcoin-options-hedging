@@ -42,3 +42,28 @@ def test_python_and_cpp_agree():
     for (s, k, t, v), got in zip(rows, out.iter_rows()):
         p, d, _, vega, _ = black(s, 100_000.0, k, t, v)
         np.testing.assert_allclose(got, (p, d, vega), rtol=1e-9, atol=1e-7)
+
+
+def heston_call_reference(p, strike, t):
+    """Heston's own two-probability formula with adaptive integration. Shares nothing with the C++ code."""
+    v0, kappa, theta, xi, rho = p
+    def phi(u):
+        b = kappa - rho * xi * 1j * u
+        d = np.sqrt(b * b + xi * xi * (1j * u + u * u))
+        g = (b - d) / (b + d)
+        e = np.exp(-d * t)
+        return np.exp(kappa * theta / xi**2 * ((b - d) * t - 2 * np.log((1 - g * e) / (1 - g))) + v0 / xi**2 * (b - d) * (1 - e) / (1 - g * e))
+    k = np.log(strike)
+    p2 = 0.5 + quad(lambda u: (np.exp(-1j * u * k) * phi(u) / (1j * u)).real, 1e-9, 400, limit=2000, epsabs=1e-11)[0] / np.pi
+    p1 = 0.5 + quad(lambda u: (np.exp(-1j * u * k) * phi(u - 1j) / (1j * u)).real, 1e-9, 400, limit=2000, epsabs=1e-11)[0] / np.pi
+    return p1 - strike * p2, p1
+
+
+def test_heston_matches_a_second_formula():
+    p = (0.3, 4.0, 0.35, 2.0, -0.25)
+    for t in (7 / 365, 0.25):
+        for k in (-0.15, 0.0, 0.2):
+            got = panel.engine("heston", " ".join(map(str, (*p, t, k)))).row(0)
+            price, delta = heston_call_reference(p, np.exp(k), t)
+            assert got[0] == pytest.approx(price, abs=1e-8)
+            assert got[1] == pytest.approx(delta, abs=1e-7)
