@@ -2,6 +2,7 @@
 //   engine surfaces            rows "time expiry years k vol weight", sorted by time then years
 //   engine heston              rows "v0 kappa theta xi rho years k": call price, delta and dv for a forward of 1
 //   engine black               rows "type forward strike years vol": price, delta, vega
+//   engine bench               speed
 #include "heston.hpp"
 #include "svi.hpp"
 
@@ -100,6 +101,39 @@ void price_black() {
     }
 }
 
+void bench() {
+    using clock = std::chrono::steady_clock;
+    const auto time = [](const char* name, int n, auto&& f) {
+        std::array<double, 7> t{};
+        double keep = 0;
+        for (auto& x : t) {
+            const auto a = clock::now();
+            for (int i = 0; i < n; ++i) keep += f(i);
+            x = std::chrono::duration<double, std::nano>(clock::now() - a).count() / n;
+        }
+        std::ranges::sort(t);
+        std::printf("%s,%.1f,%.1f,%.1f,%d\n", name, t[3], t[0], t[6], keep == 0.123 ? 1 : 0);
+    };
+    const heston::Params p{0.25, 3, 0.3, 1.5, -0.2};
+    std::vector<heston::Quote> quotes;
+    std::vector<svi::Point> points;
+    for (const double t : {7 / 365., 14 / 365., 30 / 365., 60 / 365., 90 / 365., 180 / 365., 270 / 365.}) {
+        const heston::Slice s(p, t, 1, 1e-12);
+        for (int i = -10; i <= 10; ++i) {
+            const double k = 0.25 * i * std::sqrt(t), strike = std::exp(k);
+            const double v = black76::implied_volatility({black76::Type::call, 1, strike, 1, t}, s.call(1, strike).price);
+            quotes.push_back({t, k, v, 1});
+            if (t == 30 / 365.) points.push_back({k, v, 1});
+        }
+    }
+    std::printf("operation,median_ns,fastest_ns,slowest_ns,unused\n");
+    time("black_price_delta_vega", 200000, [](int i) { return black76::value({black76::Type::call, 1, 0.8 + 1e-6 * i, 1, 0.1}, 0.5).price; });
+    time("black_implied_volatility", 50000, [](int i) { return black76::implied_volatility({black76::Type::call, 1, 1.1, 1, 0.1}, 0.02 + 1e-7 * i); });
+    time("heston_price_delta_dv", 2000, [&](int i) { return heston::call(p, 1, 0.8 + 1e-4 * i, 0.1, 1e-10).price; });
+    time("svi_fit_21_points", 5, [&](int) { return svi::fit(points, 30 / 365., nullptr).a; });
+    time("heston_calibration_147_quotes", 3, [&](int) { return heston::calibrate(quotes).p.v0; });
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -109,7 +143,8 @@ int main(int argc, char** argv) {
         if (mode == "surfaces") surfaces(argc > 2 ? static_cast<unsigned>(std::stoul(argv[2])) : 2);
         else if (mode == "heston") price_heston();
         else if (mode == "black") price_black();
-        else return std::cerr << "modes: surfaces, heston, black\n", 2;
+        else if (mode == "bench") bench();
+        else return std::cerr << "modes: surfaces, heston, black, bench\n", 2;
     } catch (const std::exception& e) {
         return std::cerr << e.what() << '\n', 1;
     }
