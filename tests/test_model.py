@@ -67,3 +67,33 @@ def test_heston_matches_a_second_formula():
             price, delta = heston_call_reference(p, np.exp(k), t)
             assert got[0] == pytest.approx(price, abs=1e-8)
             assert got[1] == pytest.approx(delta, abs=1e-7)
+
+
+def test_inverse_option_by_hand():
+    """One call bought for 0.05 bitcoin at 100,000 and worth 0.07 at 104,000.
+
+    Dollars: 0.07 * 104,000 - 0.05 * 100,000 = 7,280 - 5,000 = 2,280.
+    Selling 0.55 bitcoin of perpetual (55,000 dollars) gains 55,000 * (1/104,000 - 1/100,000) = -0.0211538 bitcoin,
+    which is -2,200 dollars at 104,000. The hedged gain is 80 dollars.
+    """
+    assert option_pnl_usd(0.05, 100_000, 0.07, 104_000) == pytest.approx(2_280)
+    perp = perp_pnl_btc(-0.55, 100_000, 104_000)
+    assert perp == pytest.approx(-0.02115385, abs=1e-8)
+    assert perp * 104_000 == pytest.approx(-2_200)
+    assert 2_280 + perp * 104_000 == pytest.approx(80)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_each_delta_removes_first_order_risk_in_its_own_currency(sign):
+    s, basis, k, t, vol, h = 100_000.0, 1.02, 105_000.0, 0.1, 0.6, 1.0
+    btc = lambda spot: black(sign, spot * basis, k, t, vol)[0] / (spot * basis)
+    n_d1 = black(sign, s * basis, k, t, vol)[1]
+    usd = (btc(s + h) * (s + h) - btc(s - h) * (s - h)) / (2 * h)
+    assert usd == pytest.approx(n_d1, abs=1e-6)
+    in_btc = s * (btc(s + h) - btc(s - h)) / (2 * h)
+    assert in_btc == pytest.approx(n_d1 - btc(s), abs=1e-6)  # premium-adjusted
+    move = 1.0
+    for unit_delta, gain in ((n_d1, lambda s1: option_pnl_usd(btc(s), s, btc(s1), s1) + perp_pnl_btc(-n_d1, s, s1) * s1),
+                             (n_d1 - btc(s), lambda s1: btc(s1) - btc(s) + perp_pnl_btc(-(n_d1 - btc(s)), s, s1))):
+        scale = 1 if unit_delta == n_d1 else s
+        assert abs(gain(s + move) * scale) < 1e-4 and abs(gain(s - move) * scale) < 1e-4
