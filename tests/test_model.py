@@ -4,6 +4,7 @@ import pytest
 from scipy.integrate import quad
 
 import panel
+from hedge import run_path
 from model import black, implied, implied_forward, option_pnl_usd, perp_pnl_btc
 
 GRID = [(s, k, t, v) for s in (1, -1) for k in (70_000, 100_000, 130_000) for t in (0.01, 0.1, 0.8) for v in (0.3, 0.9)]
@@ -97,3 +98,18 @@ def test_each_delta_removes_first_order_risk_in_its_own_currency(sign):
                              (n_d1 - btc(s), lambda s1: btc(s1) - btc(s) + perp_pnl_btc(-(n_d1 - btc(s)), s, s1))):
         scale = 1 if unit_delta == n_d1 else s
         assert abs(gain(s + move) * scale) < 1e-4 and abs(gain(s - move) * scale) < 1e-4
+
+
+def path(prices, settle, strike, sign=1.0, premium=3_000.0):
+    p = np.array(prices[:-1], float)
+    return {"index": p, "perp": p, "funding": np.zeros(len(p)), "settle": settle, "settle_perp": float(prices[-1]), "premium": premium, "sign": sign, "strike": strike}
+
+
+@pytest.mark.parametrize("sign,settle", [(1.0, 112_000.0), (-1.0, 112_000.0), (1.0, 91_000.0), (-1.0, 91_000.0)])
+def test_settlement_identity(sign, settle):
+    """Held fully hedged as if certain to be exercised, a call becomes a put: only strike and premium remain."""
+    p = path([100_000, 97_000, 105_000, settle], settle, 100_000.0, sign)
+    r = run_path(p, np.full(3, sign), 1, 0.0, 0.0)
+    other_side = max(-sign * (settle - 100_000), 0)
+    assert r["net"] == pytest.approx(sign * (settle - 100_000) + other_side - 3_000 - sign * (settle - 100_000), abs=1e-6)
+    assert r["option"] + r["hedge"] == pytest.approx(r["net"])
