@@ -113,3 +113,23 @@ def test_settlement_identity(sign, settle):
     other_side = max(-sign * (settle - 100_000), 0)
     assert r["net"] == pytest.approx(sign * (settle - 100_000) + other_side - 3_000 - sign * (settle - 100_000), abs=1e-6)
     assert r["option"] + r["hedge"] == pytest.approx(r["net"])
+
+
+def test_costs_and_funding_by_hand():
+    p = path([100_000, 110_000, 110_000], 110_000.0, 100_000.0)
+    p["funding"] = np.array([0.0001, 0.0])
+    r = run_path(p, np.array([0.5, 0.5]), 1, 0.0, 0.001)
+    # Short 0.5 at 100,000: loses 5,000 and receives 0.0001 * 50,000 = 5. The notional is now 0.4545 bitcoin, so 0.04545 more is sold.
+    assert r["hedge"] == pytest.approx(-5_000)
+    assert r["funding"] == pytest.approx(5)
+    assert r["fees"] == pytest.approx(0.001 * (50_000 + (0.5 - 0.5 / 1.1) * 110_000 + 55_000))
+    assert r["net"] == pytest.approx(10_000 - 3_000 - 5_000 + 5 - r["fees"])
+    assert run_path(p, np.array([0.5, 0.5]), 1, 0.1, 0.001)["trades"] == 1  # inside the no-trade band
+
+
+def test_bitcoin_and_dollar_books_agree_for_one_step():
+    p = path([100_000, 108_000], 108_000.0, 100_000.0)
+    usd, btc = (run_path(p, np.array([0.5]), 1, 0.0, 0.0, u) for u in ("usd", "btc"))
+    assert btc["hedge"] * 108_000 == pytest.approx(usd["hedge"])
+    # The dollar book starts with premium dollars, the bitcoin book with premium bitcoin. The gap is the move on that bitcoin.
+    assert btc["net"] * 108_000 == pytest.approx(usd["net"] - 3_000 * 0.08)
