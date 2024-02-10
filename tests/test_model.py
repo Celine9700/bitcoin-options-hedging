@@ -4,6 +4,7 @@ import pytest
 from scipy.integrate import quad
 
 import panel
+from hedge import run_path
 from model import black, implied, implied_forward, option_pnl_usd, perp_pnl_btc
 
 GRID = [(s, k, t, v) for s in (1, -1) for k in (70_000, 100_000, 130_000) for t in (0.01, 0.1, 0.8) for v in (0.3, 0.9)]
@@ -67,3 +68,68 @@ def test_heston_matches_a_second_formula():
             price, delta = heston_call_reference(p, np.exp(k), t)
             assert got[0] == pytest.approx(price, abs=1e-8)
             assert got[1] == pytest.approx(delta, abs=1e-7)
+
+
+def test_inverse_option_by_hand():
+    """One call bought for 0.05 bitcoin at 100,000 and worth 0.07 at 104,000.
+
+    Dollars: 0.07 * 104,000 - 0.05 * 100,000 = 7,280 - 5,000 = 2,280.
+    Selling 0.55 bitcoin of perpetual (55,000 dollars) gains 55,000 * (1/104,000 - 1/100,000) = -0.0211538 bitcoin,
+    which is -2,200 dollars at 104,000. The hedged gain is 80 dollars.
+    """
+    assert option_pnl_usd(0.05, 100_000, 0.07, 104_000) == pytest.approx(2_280)
+    perp = perp_pnl_btc(-0.55, 100_000, 104_000)
+    assert perp == pytest.approx(-0.02115385, abs=1e-8)
+    assert perp * 104_000 == pytest.approx(-2_200)
+    assert 2_280 + perp * 104_000 == pytest.approx(80)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_each_delta_removes_first_order_risk_in_its_own_currency(sign):
+    s, basis, k, t, vol, h = 100_000.0, 1.02, 105_000.0, 0.1, 0.6, 1.0
+    btc = lambda spot: black(sign, spot * basis, k, t, vol)[0] / (spot * basis)
+    n_d1 = black(sign, s * basis, k, t, vol)[1]
+    usd = (btc(s + h) * (s + h) - btc(s - h) * (s - h)) / (2 * h)
+    assert usd == pytest.approx(n_d1, abs=1e-6)
+    in_btc = s * (btc(s + h) - btc(s - h)) / (2 * h)
+    assert in_btc == pytest.approx(n_d1 - btc(s), abs=1e-6)  # premium-adjusted
+    move = 1.0
+    for unit_delta, gain in ((n_d1, lambda s1: option_pnl_usd(btc(s), s, btc(s1), s1) + perp_pnl_btc(-n_d1, s, s1) * s1),
+                             (n_d1 - btc(s), lambda s1: btc(s1) - btc(s) + perp_pnl_btc(-(n_d1 - btc(s)), s, s1))):
+        scale = 1 if unit_delta == n_d1 else s
+        assert abs(gain(s + move) * scale) < 1e-4 and abs(gain(s - move) * scale) < 1e-4
+
+
+def path(prices, settle, strike, sign=1.0, premium=3_000.0):
+    p = np.array(prices[:-1], float)
+    return {"index": p, "perp": p, "funding": np.zeros(len(p)), "settle": settle, "settle_perp": float(prices[-1]), "premium": premium, "sign": sign, "strike": strike}
+
+
+@pytest.mark.parametrize("sign,settle", [(1.0, 112_000.0), (-1.0, 112_000.0), (1.0, 91_000.0), (-1.0, 91_000.0)])
+def test_settlement_identity(sign, settle):
+    """Held fully hedged as if certain to be exercised, a call becomes a put: only strike and premium remain."""
+    p = path([100_000, 97_000, 105_000, settle], settle, 100_000.0, sign)
+    r = run_path(p, np.full(3, sign), 1, 0.0, 0.0)
+    other_side = max(-sign * (settle - 100_000), 0)
+    assert r["net"] == pytest.approx(sign * (settle - 100_000) + other_side - 3_000 - sign * (settle - 100_000), abs=1e-6)
+    assert r["option"] + r["hedge"] == pytest.approx(r["net"])
+
+
+def test_costs_and_funding_by_hand():
+    p = path([100_000, 110_000, 110_000], 110_000.0, 100_000.0)
+    p["funding"] = np.array([0.0001, 0.0])
+    r = run_path(p, np.array([0.5, 0.5]), 1, 0.0, 0.001)
+    # Short 0.5 at 100,000: loses 5,000 and receives 0.0001 * 50,000 = 5. The notional is now 0.4545 bitcoin, so 0.04545 more is sold.
+    assert r["hedge"] == pytest.approx(-5_000)
+    assert r["funding"] == pytest.approx(5)
+    assert r["fees"] == pytest.approx(0.001 * (50_000 + (0.5 - 0.5 / 1.1) * 110_000 + 55_000))
+    assert r["net"] == pytest.approx(10_000 - 3_000 - 5_000 + 5 - r["fees"])
+    assert run_path(p, np.array([0.5, 0.5]), 1, 0.1, 0.001)["trades"] == 1  # inside the no-trade band
+
+
+def test_bitcoin_and_dollar_books_agree_for_one_step():
+    p = path([100_000, 108_000], 108_000.0, 100_000.0)
+    usd, btc = (run_path(p, np.array([0.5]), 1, 0.0, 0.0, u) for u in ("usd", "btc"))
+    assert btc["hedge"] * 108_000 == pytest.approx(usd["hedge"])
+    # The dollar book starts with premium dollars, the bitcoin book with premium bitcoin. The gap is the move on that bitcoin.
+    assert btc["net"] * 108_000 == pytest.approx(usd["net"] - 3_000 * 0.08)
