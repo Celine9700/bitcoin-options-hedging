@@ -6,6 +6,23 @@ own volatility, forward and time, so only the model of how volatility moves with
 import numpy as np
 
 HOUR, DAY = 3_600_000, 86_400_000
+MODELS = {
+    "black": "Black, own volatility",
+    "svi_moneyness": "SVI, smile moves with price",
+    "svi_local": "SVI, local-volatility rule",
+    "heston": "Heston",
+    "heston_mv": "Heston, minimum variance",
+}
+
+
+def model_deltas(f):
+    """Deltas that need no training. `slope` is d vol / d log(strike) of the fitted SVI curve at the contract's strike.
+
+    If the smile is fixed in K/F, vol changes by -slope dF/F. The local-volatility rule says the opposite sign.
+    Vega and slope share the forward F, so vega * slope / F is already a change in delta.
+    """
+    shift = f["vega"] * f["slope"] / (f["strike"] * np.exp(-f["k"]))
+    return {"black": f["delta"], "svi_moneyness": f["delta"] - shift, "svi_local": f["delta"] + shift, "heston": f["heston_delta"], "heston_mv": f["heston_mv_delta"]}
 
 
 def run_path(path, deltas, step, band, cost, unit="usd"):
