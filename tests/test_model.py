@@ -4,7 +4,7 @@ import pytest
 from scipy.integrate import quad
 
 import panel
-from hedge import run_path
+from hedge import model_deltas, run_path
 from model import black, implied, implied_forward, option_pnl_usd, perp_pnl_btc
 
 GRID = [(s, k, t, v) for s in (1, -1) for k in (70_000, 100_000, 130_000) for t in (0.01, 0.1, 0.8) for v in (0.3, 0.9)]
@@ -133,3 +133,18 @@ def test_bitcoin_and_dollar_books_agree_for_one_step():
     assert btc["hedge"] * 108_000 == pytest.approx(usd["hedge"])
     # The dollar book starts with premium dollars, the bitcoin book with premium bitcoin. The gap is the move on that bitcoin.
     assert btc["net"] * 108_000 == pytest.approx(usd["net"] - 3_000 * 0.08)
+
+
+def test_smile_delta_equals_a_moved_smile():
+    """Reprice with a smile that travels with the forward (or stays, tilted the local-volatility way) and difference it."""
+    f, k, t = 100_000.0, 110_000.0, 0.1
+    smile = lambda x: 0.6 - 0.2 * x + 0.5 * x * x
+    x = np.log(k / f)
+    vol, slope = smile(x), -0.2 + x
+    _, delta, _, vega, _ = black(1, f, k, t, vol)
+    c = {n: np.array([v]) for n, v in dict(delta=delta, vega=vega, slope=slope, strike=k, k=x, heston_delta=0, heston_mv_delta=0).items()}
+    d = model_deltas(c)
+    h = 1.0
+    moved = (black(1, f + h, k, t, smile(np.log(k / (f + h))))[0] - black(1, f - h, k, t, smile(np.log(k / (f - h))))[0]) / (2 * h)
+    assert d["svi_moneyness"][0] == pytest.approx(moved, abs=1e-6)
+    assert d["svi_local"][0] == pytest.approx(2 * delta - moved, abs=1e-6)

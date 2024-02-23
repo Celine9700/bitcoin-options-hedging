@@ -1,0 +1,36 @@
+"""The study itself on an invented market: no use of the future, and statistics that behave as claimed."""
+
+import numpy as np
+import pytest
+
+import hedge
+
+from hedge import HOUR, DAY
+
+
+def outcomes(n=3000, seed=1):
+    """Invented one-day outcomes in which volatility falls when the price rises, by a known amount."""
+    rng = np.random.default_rng(seed)
+    f = {"s0": np.full(n, 1e5), "delta": rng.uniform(0.1, 0.9, n), "vega": rng.uniform(5e3, 1.5e4, n), "years": rng.uniform(0.02, 0.4, n), "sign": np.ones(n)}
+    f["at"] = np.sort(rng.integers(0, 300, n)) * DAY
+    f["exit_at"] = f["at"] + DAY + HOUR
+    move = rng.normal(0, 0.025, n)
+    f["s1"], f["v0"] = f["s0"] * (1 + move), np.full(n, 3e3)
+    extra = hedge.features(f["delta"], f["vega"], f["s0"], f["years"]) @ np.array([-0.2, 0.1, 0.05])
+    f["v1"] = f["v0"] + (f["delta"] + extra) * move * f["s0"] + rng.normal(0, 1, n)
+    f["spot"] = f["s0"]
+    return f, f["delta"] + extra
+
+
+def test_regression_finds_a_known_delta_from_the_past_only():
+    f, truth = outcomes()
+    d = hedge.Regression(f, 90).deltas(f)
+    late = f["at"] > 100 * DAY
+    assert np.isnan(d[f["at"] < 5 * DAY]).all()
+    np.testing.assert_allclose(d[late], truth[late], atol=2e-3)
+    changed = {k: v.copy() for k, v in f.items()}
+    changed["v1"][f["exit_at"] >= 200 * DAY] *= 3
+    again = hedge.Regression(changed, 90).deltas(changed)
+    before = f["at"] <= 200 * DAY
+    np.testing.assert_array_equal(d[before], again[before])
+    assert not np.allclose(d[~before], again[~before])

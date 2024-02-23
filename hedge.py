@@ -6,6 +6,60 @@ own volatility, forward and time, so only the model of how volatility moves with
 import numpy as np
 
 HOUR, DAY = 3_600_000, 86_400_000
+MODELS = {
+    "black": "Black, own volatility",
+    "svi_moneyness": "SVI, smile moves with price",
+    "svi_local": "SVI, local-volatility rule",
+    "heston": "Heston",
+    "heston_mv": "Heston, minimum variance",
+    "regression_90": "Regression, last 90 days",
+    "regression_all": "Regression, all past days",
+}
+
+
+def model_deltas(f):
+    """Deltas that need no training. `slope` is d vol / d log(strike) of the fitted SVI curve at the contract's strike.
+
+    If the smile is fixed in K/F, vol changes by -slope dF/F. The local-volatility rule says the opposite sign.
+    Vega and slope share the forward F, so vega * slope / F is already a change in delta.
+    """
+    shift = f["vega"] * f["slope"] / (f["strike"] * np.exp(-f["k"]))
+    return {"black": f["delta"], "svi_moneyness": f["delta"] - shift, "svi_local": f["delta"] + shift, "heston": f["heston_delta"], "heston_mv": f["heston_mv_delta"]}
+
+
+def features(delta, vega, spot, years):
+    """Hull and White (2017): the extra delta is vega / (S sqrt(T)) times a quadratic in Black's delta."""
+    base = vega / spot / np.sqrt(years)
+    return np.stack([base, base * delta, base * delta**2], 1)
+
+
+class Regression:
+    """Minimum-variance delta fitted only on one-day outcomes already finished at the time of use."""
+
+    def __init__(self, f, window_days, least=200):
+        r = (f["s1"] / f["s0"] - 1)[:, None]
+        self.x = features(f["delta"], f["vega"], f["s0"], f["years"]) * r
+        self.y = (f["v1"] - f["v0"]) / f["s0"] - f["delta"] * r[:, 0]
+        self.done, self.sign, self.window, self.least, self.memo = f["exit_at"], f["sign"], window_days, least, {}
+
+    def coefficients(self, at, sign):
+        key = (int(at), sign)
+        if key not in self.memo:
+            use = (self.done < at) & (self.sign == sign)
+            if self.window:
+                use &= self.done >= at - self.window * DAY
+            self.memo[key] = np.linalg.lstsq(self.x[use], self.y[use], rcond=None)[0] if use.sum() >= self.least else None
+        return self.memo[key]
+
+    def deltas(self, f):
+        x, out = features(f["delta"], f["vega"], f["spot"], f["years"]), np.full(len(f["delta"]), np.nan)
+        for at in np.unique(f["at"]):
+            for sign in (-1.0, 1.0):
+                rows = (f["at"] == at) & (f["sign"] == sign)
+                c = self.coefficients(at, sign) if rows.any() else None
+                if c is not None:
+                    out[rows] = f["delta"][rows] + x[rows] @ c
+        return out
 
 
 def run_path(path, deltas, step, band, cost, unit="usd"):
