@@ -62,6 +62,18 @@ class Regression:
         return out
 
 
+def day_means(values, days):
+    """Average within each day first, so a busy day counts once."""
+    names, where = np.unique(days, return_inverse=True)
+    return names, np.bincount(where, values) / np.bincount(where)
+
+
+def tail_mean(pnl, share=0.05):
+    """Average of the worst outcomes. Negative numbers are losses."""
+    x = np.sort(pnl)
+    return float(x[: max(1, int(np.ceil(share * len(x))))].mean())
+
+
 def run_path(path, deltas, step, band, cost, unit="usd"):
     """Hold one long option to settlement against an inverse perpetual. Returns parts of the profit in dollars, or in bitcoin.
 
