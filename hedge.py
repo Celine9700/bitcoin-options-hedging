@@ -68,6 +68,25 @@ def day_means(values, days):
     return names, np.bincount(where, values) / np.bincount(where)
 
 
+def block_indices(n, block, draws, seed):
+    rng = np.random.default_rng(seed)
+    starts = rng.integers(0, n, (draws, -(-n // block)))
+    return ((starts[:, :, None] + np.arange(block)) % n).reshape(draws, -1)[:, :n]
+
+
+def gain(baseline, model, block, draws=10_000, seed=None):
+    """Share of the baseline's mean squared error removed, with a block-bootstrap interval and two-sided p-value.
+
+    Inputs are paired daily means. Blocks of consecutive days are drawn together because neighbouring days are alike.
+    """
+    pick = block_indices(len(baseline), block, draws, seed)
+    b, m = baseline[pick].mean(1), model[pick].mean(1)
+    point, sample = 1 - model.mean() / baseline.mean(), 1 - m / b
+    centred = np.abs(sample - point)
+    return {"gain": float(point), "low": float(np.quantile(sample, 0.025)), "high": float(np.quantile(sample, 0.975)),
+            "p": float((1 + (centred >= abs(point)).sum()) / (draws + 1)), "se": float(sample.std()), "days": len(baseline)}
+
+
 def tail_mean(pnl, share=0.05):
     """Average of the worst outcomes. Negative numbers are losses."""
     x = np.sort(pnl)

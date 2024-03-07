@@ -34,3 +34,15 @@ def test_regression_finds_a_known_delta_from_the_past_only():
     before = f["at"] <= 200 * DAY
     np.testing.assert_array_equal(d[before], again[before])
     assert not np.allclose(d[~before], again[~before])
+
+
+def test_bootstrap_interval_covers_and_holm():
+    rng = np.random.default_rng(5)
+    hits = 0
+    for i in range(200):
+        b = rng.chisquare(3, 200)
+        hits += (r := hedge.gain(b, 0.9 * b + rng.normal(0, 0.3, 200), 7, 500, i))["low"] <= 0.1 <= r["high"]
+    assert 0.86 <= hits / 200 <= 1
+    assert hedge.tail_mean(np.arange(100.0)) == 2.0
+    names, means = hedge.day_means(np.array([1.0, 3, 10]), np.array(["a", "a", "b"]))
+    assert list(means) == [2, 10]
