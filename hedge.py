@@ -87,6 +87,14 @@ def gain(baseline, model, block, draws=10_000, seed=None):
             "p": float((1 + (centred >= abs(point)).sum()) / (draws + 1)), "se": float(sample.std()), "days": len(baseline)}
 
 
+def holm(p):
+    order, out, worst = np.argsort(p), np.empty(len(p)), 0.0
+    for i, j in enumerate(order):
+        worst = max(worst, min(1.0, (len(p) - i) * p[j]))
+        out[j] = worst
+    return [float(x) for x in out]
+
+
 def tail_mean(pnl, share=0.05):
     """Average of the worst outcomes. Negative numbers are losses."""
     x = np.sort(pnl)

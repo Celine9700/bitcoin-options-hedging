@@ -43,6 +43,7 @@ def test_bootstrap_interval_covers_and_holm():
         b = rng.chisquare(3, 200)
         hits += (r := hedge.gain(b, 0.9 * b + rng.normal(0, 0.3, 200), 7, 500, i))["low"] <= 0.1 <= r["high"]
     assert 0.86 <= hits / 200 <= 1
+    assert hedge.holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
     assert hedge.tail_mean(np.arange(100.0)) == 2.0
     names, means = hedge.day_means(np.array([1.0, 3, 10]), np.array(["a", "a", "b"]))
     assert list(means) == [2, 10]
