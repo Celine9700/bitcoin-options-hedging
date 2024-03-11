@@ -62,6 +62,45 @@ class Regression:
         return out
 
 
+def day_means(values, days):
+    """Average within each day first, so a busy day counts once."""
+    names, where = np.unique(days, return_inverse=True)
+    return names, np.bincount(where, values) / np.bincount(where)
+
+
+def block_indices(n, block, draws, seed):
+    rng = np.random.default_rng(seed)
+    starts = rng.integers(0, n, (draws, -(-n // block)))
+    return ((starts[:, :, None] + np.arange(block)) % n).reshape(draws, -1)[:, :n]
+
+
+def gain(baseline, model, block, draws=10_000, seed=None):
+    """Share of the baseline's mean squared error removed, with a block-bootstrap interval and two-sided p-value.
+
+    Inputs are paired daily means. Blocks of consecutive days are drawn together because neighbouring days are alike.
+    """
+    pick = block_indices(len(baseline), block, draws, seed)
+    b, m = baseline[pick].mean(1), model[pick].mean(1)
+    point, sample = 1 - model.mean() / baseline.mean(), 1 - m / b
+    centred = np.abs(sample - point)
+    return {"gain": float(point), "low": float(np.quantile(sample, 0.025)), "high": float(np.quantile(sample, 0.975)),
+            "p": float((1 + (centred >= abs(point)).sum()) / (draws + 1)), "se": float(sample.std()), "days": len(baseline)}
+
+
+def holm(p):
+    order, out, worst = np.argsort(p), np.empty(len(p)), 0.0
+    for i, j in enumerate(order):
+        worst = max(worst, min(1.0, (len(p) - i) * p[j]))
+        out[j] = worst
+    return [float(x) for x in out]
+
+
+def tail_mean(pnl, share=0.05):
+    """Average of the worst outcomes. Negative numbers are losses."""
+    x = np.sort(pnl)
+    return float(x[: max(1, int(np.ceil(share * len(x))))].mean())
+
+
 def run_path(path, deltas, step, band, cost, unit="usd"):
     """Hold one long option to settlement against an inverse perpetual. Returns parts of the profit in dollars, or in bitcoin.
 
