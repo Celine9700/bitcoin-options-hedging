@@ -56,3 +56,9 @@ def test_variance_forecasts_use_finished_targets():
     x = np.stack([rv, volatility.average(rv, 7), volatility.average(rv, 30)], 1)
     y = volatility.future(rv, 7)
     assert y[10] == pytest.approx(rv[11:18].mean()) and np.isnan(y[-7:]).all()
+    a = volatility.rolling_ols(x, y, 7, 200)
+    later = rv.copy()
+    later[301:] *= 5
+    b = volatility.rolling_ols(np.stack([later, volatility.average(later, 7), volatility.average(later, 30)], 1), volatility.future(later, 7), 7, 200)
+    np.testing.assert_allclose(a[200:301], b[200:301])
+    assert not np.isclose(a[302], b[302])
