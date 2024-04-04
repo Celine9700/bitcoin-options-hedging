@@ -62,3 +62,8 @@ def test_variance_forecasts_use_finished_targets():
     b = volatility.rolling_ols(np.stack([later, volatility.average(later, 7), volatility.average(later, 30)], 1), volatility.future(later, 7), 7, 200)
     np.testing.assert_allclose(a[200:301], b[200:301])
     assert not np.isclose(a[302], b[302])
+    r = rng.normal(0, 0.02, 260)
+    g = volatility.garch(r, 200)
+    r2 = r.copy()
+    r2[231:] *= 4
+    np.testing.assert_allclose(g[200:231], volatility.garch(r2, 200)[200:231])

@@ -4,6 +4,7 @@ Realised variance is the sum of squared five-minute BTCUSDT returns over a UTC d
 A forecast made at midnight uses nothing after midnight, and a model is trained only on targets already complete.
 """
 import numpy as np
+from scipy.optimize import minimize
 
 
 def average(x, n):
@@ -32,4 +33,32 @@ def rolling_ols(x, y, h, start):
         if good[i] and len(past) > 100:
             b = np.linalg.lstsq(x[past], y[past], rcond=None)[0]
             out[i] = np.exp(x[i] @ b + (y[past] - x[past] @ b).var() / 2)
+    return out
+
+
+def garch(r, start, every=30):
+    """Expanding maximum likelihood, refitted every `every` days. Returns the filtered next-day variance and persistence."""
+    r2 = (100 * r) ** 2
+    def run(p):
+        w, a, b = p
+        v = np.empty(len(r2) + 1)
+        v[0] = r2[:100].mean()
+        for i, x in enumerate(r2):
+            v[i + 1] = w + a * x + b * v[i]
+        return v
+    out, theta = np.full((len(r), 3), np.nan), np.array([0.5, 0.05, 0.9])
+    for i in range(start, len(r)):
+        if (i - start) % every == 0:
+            sample = r2[: i + 1]
+            def loss(p):
+                w, a, b = p
+                v = [sample[:100].mean()]
+                for x in sample[:-1]:
+                    v.append(w + a * x + b * v[-1])
+                v = np.array(v)
+                return float((np.log(v) + sample / v).mean())
+            theta = minimize(loss, theta, method="L-BFGS-B", bounds=[(1e-3, 20), (1e-3, 0.5), (0.3, 0.985)]).x
+            path = run(theta)
+        w, a, b = theta
+        out[i] = path[i + 1], min(a + b, 0.999), w / (1 - min(a + b, 0.999))
     return out
