@@ -3,8 +3,12 @@
 Realised variance is the sum of squared five-minute BTCUSDT returns over a UTC day, times 365.
 A forecast made at midnight uses nothing after midnight, and a model is trained only on targets already complete.
 """
+from datetime import UTC, datetime
+
 import numpy as np
 from scipy.optimize import minimize
+
+from hedge import block_indices, holm
 
 
 def average(x, n):
@@ -62,3 +66,29 @@ def garch(r, start, every=30):
         w, a, b = theta
         out[i] = path[i + 1], min(a + b, 0.999), w / (1 - min(a + b, 0.999))
     return out
+
+
+def qlike(y, f):
+    return y / f - np.log(y / f) - 1
+
+
+def score(forecasts, draws, seed):
+    report = {}
+    for h, (made, y, f) in forecasts.items():
+        block = max(7, 2 * h)
+        pick = block_indices(len(y), block, draws, seed)
+        rows = {}
+        for name, x in f.items():
+            rows[name] = {"qlike": float(qlike(y, x).mean()), "mse": float(((y - x) ** 2).mean()), "mean_forecast_vol": float(np.sqrt(x.mean()))}
+            if name != "har":
+                for label, loss in (("qlike", qlike), ("mse", lambda a, b: (a - b) ** 2)):
+                    d = loss(y, x) - loss(y, f["har"])
+                    b = d[pick].mean(1)
+                    rows[name][f"{label}_minus_har"] = {"mean": float(d.mean()), "low": float(np.quantile(b, 0.025)), "high": float(np.quantile(b, 0.975)),
+                                                       "p": float((1 + (np.abs(b - d.mean()) >= abs(d.mean())).sum()) / (len(b) + 1))}
+        report[str(h)] = {"forecasts": len(y), "non_overlapping": len(y) // h, "block_days": block, "realised_vol": float(np.sqrt(y.mean())),
+                          "first": str(datetime.fromtimestamp(made[0] / 1000, UTC).date()), "last": str(datetime.fromtimestamp(made[-1] / 1000, UTC).date()), "models": rows}
+    keys = [(h, m) for h in report for m in report[h]["models"] if m != "har"]
+    for (h, m), q in zip(keys, holm([report[h]["models"][m]["qlike_minus_har"]["p"] for h, m in keys])):
+        report[h]["models"][m]["qlike_minus_har"]["holm"] = q
+    return report
