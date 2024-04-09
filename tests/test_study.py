@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import hedge
+import volatility
 
 from hedge import HOUR, DAY
 
@@ -47,3 +48,22 @@ def test_bootstrap_interval_covers_and_holm():
     assert hedge.tail_mean(np.arange(100.0)) == 2.0
     names, means = hedge.day_means(np.array([1.0, 3, 10]), np.array(["a", "a", "b"]))
     assert list(means) == [2, 10]
+
+
+def test_variance_forecasts_use_finished_targets():
+    rng = np.random.default_rng(2)
+    rv = np.exp(rng.normal(-1.5, 0.5, 400))
+    x = np.stack([rv, volatility.average(rv, 7), volatility.average(rv, 30)], 1)
+    y = volatility.future(rv, 7)
+    assert y[10] == pytest.approx(rv[11:18].mean()) and np.isnan(y[-7:]).all()
+    a = volatility.rolling_ols(x, y, 7, 200)
+    later = rv.copy()
+    later[301:] *= 5
+    b = volatility.rolling_ols(np.stack([later, volatility.average(later, 7), volatility.average(later, 30)], 1), volatility.future(later, 7), 7, 200)
+    np.testing.assert_allclose(a[200:301], b[200:301])
+    assert not np.isclose(a[302], b[302])
+    r = rng.normal(0, 0.02, 260)
+    g = volatility.garch(r, 200)
+    r2 = r.copy()
+    r2[231:] *= 4
+    np.testing.assert_allclose(g[200:231], volatility.garch(r2, 200)[200:231])
