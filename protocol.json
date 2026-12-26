@@ -1,0 +1,130 @@
+{
+ "question": "Do better volatility models hedge bitcoin options better than Black's delta, before and after trading costs?",
+ "written": "2026-12-25, after the development period was scored and before any test-period price, volatility or outcome was computed. Test files had only been downloaded and counted.",
+ "data": {
+  "option_trades": "history.deribit.com get_last_trades_by_currency_and_time, currency BTC, kind option. The public history starts on 2024-11-21. Every day from then to 2026-11-30 is used: 740 days and no sampling.",
+  "hedge_prices": "www.deribit.com BTC-PERPETUAL hourly bars and hourly funding with the index price",
+  "settlement": "Deribit daily delivery prices for btc_usd",
+  "volatility_index": "Deribit DVOL hourly",
+  "realised_variance": "Binance BTCUSDT spot five-minute bars from 2021. Quoted in Tether, not dollars, so its level can differ from the index. Only its returns are used."
+ },
+ "periods": {
+  "development": {
+   "first_day": "2024-11-21",
+   "last_day": "2025-12-31",
+   "score_from": "2025-01-01",
+   "volatility_from": "2025-01-01"
+  },
+  "test": {
+   "first_day": "2026-01-01",
+   "last_day": "2026-11-30",
+   "score_from": "2026-01-01",
+   "volatility_from": "2026-01-01",
+   "expected_days": 333
+  }
+ },
+ "surface": {
+  "window_hours": 8,
+  "half_life_hours": 2,
+  "min_abs_delta": 0.01,
+  "max_abs_delta": 0.75,
+  "rule": "At 00:00, 08:00 and 16:00 UTC, the last trade of each contract in the window before. Volatility comes from the exchange mark at that trade. One raw SVI curve per expiry with butterfly, calendar and wing penalties. One Heston calibration to all expiries of two days or more."
+ },
+ "one_day": {
+  "decision_hour_utc": 16,
+  "entry_hours": 2,
+  "exit_tolerance_hours": 2,
+  "per_cell": 3,
+  "days_edges": [
+   2,
+   10,
+   35,
+   100,
+   370
+  ],
+  "z_edges": [
+   -2,
+   -0.75,
+   -0.25,
+   0.25,
+   0.75,
+   2
+  ],
+  "rule": "Up to three most traded contracts of the window per expiry and strike bucket. Strike is measured as log(K/F) over volatility times root time. Entry is the first trade after 16:00 within two hours, exit the trade nearest 24 hours later within two hours. Both use the exchange mark and index printed on the trade."
+ },
+ "to_expiry": {
+  "days_windows": [
+   [
+    5,
+    9
+   ],
+   [
+    25,
+    35
+   ]
+  ],
+  "days_targets": [
+   7,
+   30
+  ],
+  "z_targets": [
+   -1,
+   0,
+   1
+  ],
+  "z_tolerance": 0.4,
+  "bands": [
+   0,
+   0.02,
+   0.05,
+   0.1
+  ],
+  "rule": "Every day at 08:00, the contract traded in the window nearest each strike target, held to the official delivery price and hedged with the perpetual daily and every eight hours. Expiry must fall inside the period."
+ },
+ "models": {
+  "black": "N(d1) with the contract's own volatility",
+  "svi_moneyness": "Black plus vega times the change in volatility if the SVI smile moves with the forward",
+  "svi_local": "The same correction with the opposite sign, the local-volatility rule of thumb",
+  "heston": "Heston delta",
+  "heston_mv": "Heston delta plus rho xi dC/dv, its minimum-variance delta",
+  "regression_90": "Hull and White (2017) quadratic correction fitted on one-day outcomes finished in the last 90 days, calls and puts apart",
+  "regression_all": "The same on all finished outcomes since 2024-11-21"
+ },
+ "costs": {
+  "perp_fee_bp": 5,
+  "perp_half_spread_bp": 0.5,
+  "option_fee_bp": 3,
+  "option_fee_cap": "12.5% of the option price",
+  "option_half_spread_bp": {
+   "2 to 10 days": 1.36,
+   "10 to 35 days": 1.54,
+   "35 to 100 days": 1.58,
+   "100 to 370 days": 2.02
+  },
+  "source": "The option fee is what the exchange's instrument list shows. The perpetual fee shown there today is 3.5 basis points for takers. I charge 5, the older rate, for the whole sample. Option half-spreads are the development median distance between trade and mark."
+ },
+ "selected": {
+  "model": "heston_mv",
+  "band": 0,
+  "rule": "The model with the highest development gain over Black, even if that gain is negative, and the no-trade band with the lowest net standard deviation plus cost for Black at eight-hour rebalancing."
+ },
+ "primary": {
+  "comparison": "heston_mv against black, one-day hedging error before costs",
+  "measure": "One minus the ratio of mean squared errors in dollars per dollar of index. Contracts are averaged within a day first, then days.",
+  "useful_gain": 0.05,
+  "useful_if": "The gain is at least 5% and the 95% interval is above zero",
+  "power": "With development noise, 333 test days find a gain of 9.7% with 80% probability. A true gain near 5% would often be missed."
+ },
+ "secondary": "Holm over eight comparisons: the other five models against Black at one day, the selected model against Black held to expiry with daily hedging (one week, one month), and the vega hedge after costs. The volatility forecasts form their own family of 18 QLIKE comparisons with HAR.",
+ "statistics": {
+  "block_days": 7,
+  "expiry_block_days": [
+   14,
+   42
+  ],
+  "draws": 10000,
+  "seed": 20261225,
+  "rule": "Circular block bootstrap of paired daily means, 95% percentile intervals, two-sided p-values from the centred distribution. Forecast losses use blocks of twice the horizon and at least seven days."
+ },
+ "exclusions": "A row needs a surface and a finished exit. A contract without an exit is counted and studied through rebuilt marks. Nothing is dropped for its outcome."
+}
