@@ -1,0 +1,8 @@
+{
+ "contracts": 13552,
+ "black_rms_bp": 24.111427647211713,
+ "saved_black_rms_bp": 24.11142764721181,
+ "heston_mv_gain": -0.01021021457370952,
+ "saved_heston_mv_gain": -0.010210214573701526,
+ "largest_heston_delta_gap_in_40": 5.798742435492166e-05
+}
