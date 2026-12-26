@@ -85,7 +85,7 @@ struct Slice {
             return std::max(std::exp((a + b * p.v0).real()), std::exp(-0.5 * w * u * u));
         };
         double top = 4 / deviation;
-        while (size(top) > tail && top < 1e6) top *= 1.3;
+        while (size(top) / (top * top + 0.25) > tail && top < 1e6) top *= 1.3;  // the integrand also falls with 1/u^2
         // Panels short enough for both the decay and the oscillation exp(-iuk).
         const int panels = std::clamp(static_cast<int>(std::ceil(std::max(top * width / 8, top * deviation / 6))), 2, 400);
         const double length = top / panels;

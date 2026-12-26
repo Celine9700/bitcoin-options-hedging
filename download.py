@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -75,7 +76,7 @@ def options(day=FIRST):
         path = folder / f"{day}.parquet"
         if not path.exists():
             frame = option_day(day)
-            temporary = path.with_suffix(".part")
+            temporary = path.with_suffix(f".{os.getpid()}")
             frame.write_parquet(temporary, compression="zstd", compression_level=9)
             temporary.replace(path)
             print(day, len(frame), flush=True)
