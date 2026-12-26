@@ -111,4 +111,10 @@ The saved test reports are final, so `evaluate.py test` and `volatility.py test`
 - **Fees are assumed constant.** I charge 5 basis points for perpetuals. Deribit's own listing now shows 3.5.
 - One exchange, one coin, 23 months. No real orders.
 
+## License
+
+Copyright 2026 Celine Sana. The [Apache License 2.0](LICENSE) covers the original source code, tests and build scripts, subject to the exclusions below. See [NOTICE](NOTICE) for attribution.
+
+The Apache license excludes documentation, reports, figures, data and third-party material. Third-party materials remain subject to their own terms.
+
 Celine Sana
