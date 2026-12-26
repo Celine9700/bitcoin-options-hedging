@@ -40,7 +40,8 @@ def main(period):
     delta = panel.engine("black", "\n".join(rows))["delta"].to_numpy()
     change, s0, s1, mv = (np.array([e[i] for e in error]) for i in range(4))
     days = np.array([e[4] for e in error])
-    b, m = (day_means((1e4 * (change - d * (s1 - s0)) / s0) ** 2, days)[1].mean() for d in (delta, mv))
+    (names, each_b), (_, each_m) = (day_means((1e4 * (change - d * (s1 - s0)) / s0) ** 2, days) for d in (delta, mv))
+    b, m, rest = each_b.mean(), each_m.mean(), np.argsort(-each_b)[5:]
     surfaces, worst = panel.Surfaces(pl.read_parquet(panel.DATA / f"{period}_surfaces.parquet")), 0.0
     for x in r.sample(40, seed=1).iter_rows(named=True):
         p, h = surfaces.heston_at(x["at"]), 1e-3
@@ -48,7 +49,9 @@ def main(period):
         worst = max(worst, abs((moved(h) - moved(-h)) / (2 * h) - (x["sign"] < 0) - x["heston_mv_delta"]))
     saved = json.loads((panel.HERE / "reports" / f"{period}.json").read_text(encoding="utf-8"))["one_day"]
     out = {"contracts": len(days), "black_rms_bp": b**0.5, "saved_black_rms_bp": saved["rms_bp"]["black"], "heston_mv_gain": 1 - m / b,
-           "saved_heston_mv_gain": saved["gain_over_black"]["heston_mv"]["gain"], "largest_heston_delta_gap_in_40": worst}
+           "saved_heston_mv_gain": saved["gain_over_black"]["heston_mv"]["gain"], "largest_heston_delta_gap_in_40": worst,
+           "worst_five_days": sorted(names[np.argsort(-each_b)[:5]].tolist()), "their_share_of_black_squared_error": 1 - each_b[rest].sum() / each_b.sum(),
+           "heston_mv_gain_without_them": 1 - each_m[rest].sum() / each_b[rest].sum(), "share_of_days_heston_mv_is_better": float((each_m < each_b).mean())}
     (panel.HERE / "reports" / f"recheck_{period}.json").write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(out, indent=1))
 
