@@ -74,7 +74,7 @@ def block_indices(n, block, draws, seed):
     return ((starts[:, :, None] + np.arange(block)) % n).reshape(draws, -1)[:, :n]
 
 
-def gain(baseline, model, block, draws=10_000, seed=None):
+def gain(baseline, model, block, draws=10_000, seed=20261225):
     """Share of the baseline's mean squared error removed, with a block-bootstrap interval and two-sided p-value.
 
     Inputs are paired daily means. Blocks of consecutive days are drawn together because neighbouring days are alike.

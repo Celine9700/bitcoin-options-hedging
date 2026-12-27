@@ -1,0 +1,11 @@
+{
+ "note": "Median of seven runs, one thread, on a shared laptop with other work running. The Python time is for the reference in tests/test_model.py, which gives price and delta by adaptive integration.",
+ "nanoseconds": {
+  "black_price_delta_vega": 483.0,
+  "black_implied_volatility": 7032.8,
+  "heston_price_delta_dv": 96461.6,
+  "svi_fit_21_points": 24072100.0,
+  "heston_calibration_147_quotes": 404656433.3
+ },
+ "python_reference_heston_price_and_delta_nanoseconds": 7414733
+}

@@ -1,14 +1,31 @@
 """Forecast bitcoin's realised variance one, seven and thirty days ahead.
 
+  python volatility.py development
+  python volatility.py test
+
 Realised variance is the sum of squared five-minute BTCUSDT returns over a UTC day, times 365.
 A forecast made at midnight uses nothing after midnight, and a model is trained only on targets already complete.
 """
 from datetime import UTC, datetime
+import json
+import sys
 
 import numpy as np
+import polars as pl
 from scipy.optimize import minimize
 
-from hedge import block_indices, holm
+from hedge import DAY, HOUR, block_indices, holm
+from panel import DATA, HERE, P, Surfaces, committed, ms
+
+HORIZONS = (1, 7, 30)
+NAMES = {"har": "HAR", "har_dvol": "HAR with DVOL", "ewma": "EWMA", "garch": "GARCH(1,1)", "dvol": "DVOL squared", "dvol_scaled": "DVOL, scaled on the past", "implied": "Option surface"}
+
+
+def daily():
+    """Day start, realised variance (yearly) and close-to-close return for each complete UTC day."""
+    f = pl.read_parquet(DATA / "btcusdt_5m.parquet").with_columns(day=pl.col("timestamp") // DAY * DAY, r=pl.col("close").log().diff())
+    g = f.group_by("day").agg(pl.len().alias("n"), (pl.col("r") ** 2).sum().alias("rv"), pl.col("r").sum()).sort("day").filter(pl.col("n") >= 280)
+    return g["day"].to_numpy(), 365 * g["rv"].to_numpy(), g["r"].to_numpy()
 
 
 def average(x, n):
@@ -68,15 +85,51 @@ def garch(r, start, every=30):
     return out
 
 
+def surface_variance(at, h):
+    s = _surfaces.smile(at, h / 365, 0.0)
+    return s[0] ** 2 if s else np.nan
+
+
+def forecasts(period):
+    global _surfaces
+    day, rv, r = daily()
+    end = ms(P["periods"][period]["last_day"]) + DAY
+    keep = day < end
+    day, rv, r = day[keep], rv[keep], r[keep]
+    dvol = pl.read_parquet(DATA / "dvol.parquet")
+    close = dict(zip(dvol["timestamp"].to_list(), dvol["dvol_close"].to_list()))
+    # An hourly bar is stamped with its start, so the bar known at midnight is the one that began at 23:00.
+    implied30 = np.array([(close.get(int(d) + 23 * HOUR, np.nan) / 100) ** 2 for d in day])
+    _surfaces = Surfaces(pl.read_parquet(DATA / f"{period}_surfaces.parquet"))
+    start = int(np.searchsorted(day, ms(P["periods"][period]["volatility_from"]))) - 1
+    har = np.stack([rv, average(rv, 7), average(rv, 30)], 1)
+    ewma = np.empty(len(r))
+    ewma[0] = r[:30].var()
+    for i in range(1, len(r)):
+        ewma[i] = 0.94 * ewma[i - 1] + 0.06 * r[i] ** 2
+    g = garch(r, start)
+    out = {}
+    for h in HORIZONS:
+        y = future(rv, h)
+        rate = (1 - g[:, 1] ** h) / (h * (1 - g[:, 1]))
+        f = {"har": rolling_ols(har, y, h, start), "har_dvol": rolling_ols(np.column_stack([har, implied30]), y, h, start), "ewma": 365 * ewma,
+             "garch": 365e-4 * (g[:, 2] + (g[:, 0] - g[:, 2]) * rate), "dvol": implied30, "dvol_scaled": rolling_ols(implied30[:, None], y, h, start),
+             "implied": np.array([surface_variance(int(d) + DAY, h) if i >= start else np.nan for i, d in enumerate(day)])}
+        use = np.arange(len(y)) >= start
+        use &= np.isfinite(y) & np.all([np.isfinite(x) & (x > 0) for x in f.values()], 0)
+        out[h] = (day[use] + DAY, y[use], {n: x[use] for n, x in f.items()})
+    return out
+
+
 def qlike(y, f):
     return y / f - np.log(y / f) - 1
 
 
-def score(forecasts, draws, seed):
+def score(period):
     report = {}
-    for h, (made, y, f) in forecasts.items():
+    for h, (made, y, f) in forecasts(period).items():
         block = max(7, 2 * h)
-        pick = block_indices(len(y), block, draws, seed)
+        pick = block_indices(len(y), block, P["statistics"]["draws"], P["statistics"]["seed"])
         rows = {}
         for name, x in f.items():
             rows[name] = {"qlike": float(qlike(y, x).mean()), "mse": float(((y - x) ** 2).mean()), "mean_forecast_vol": float(np.sqrt(x.mean()))}
@@ -92,3 +145,14 @@ def score(forecasts, draws, seed):
     for (h, m), q in zip(keys, holm([report[h]["models"][m]["qlike_minus_har"]["p"] for h, m in keys])):
         report[h]["models"][m]["qlike_minus_har"]["holm"] = q
     return report
+
+
+if __name__ == "__main__":
+    period = sys.argv[1]
+    target = HERE / "reports" / f"volatility_{period}.json"
+    if period == "test" and (not committed() or target.exists()):
+        raise SystemExit("The protocol is not committed, or the test was already scored")
+    out = score(period)
+    target.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    for h, r in out.items():
+        print(h, r["forecasts"], f"{r['realised_vol']:.3f}", {m: round(x["qlike"], 4) for m, x in r["models"].items()})

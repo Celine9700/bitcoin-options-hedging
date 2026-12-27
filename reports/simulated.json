@@ -1,0 +1,85 @@
+{
+ "note": "Simulated: one at-the-money 30-day call, 50% volatility, hedged at that volatility, 5.5 basis points per trade, 200,000 paths",
+ "rows": [
+  {
+   "hedges": 1,
+   "error_sd": 0.04324122,
+   "error_sd_se": 9.021e-05,
+   "theory_sd": 0.0505503,
+   "mean_cost": 0.00058147,
+   "theory_cost": 0.00056571
+  },
+  {
+   "hedges": 2,
+   "error_sd": 0.03180259,
+   "error_sd_se": 6.731e-05,
+   "theory_sd": 0.03574446,
+   "mean_cost": 0.00071907,
+   "theory_cost": 0.00068919
+  },
+  {
+   "hedges": 4,
+   "error_sd": 0.02314703,
+   "error_sd_se": 4.833e-05,
+   "theory_sd": 0.02527515,
+   "mean_cost": 0.00086129,
+   "theory_cost": 0.00082764
+  },
+  {
+   "hedges": 8,
+   "error_sd": 0.01674941,
+   "error_sd_se": 3.471e-05,
+   "theory_sd": 0.01787223,
+   "mean_cost": 0.00103149,
+   "theory_cost": 0.00099788
+  },
+  {
+   "hedges": 15,
+   "error_sd": 0.01242809,
+   "error_sd_se": 2.603e-05,
+   "theory_sd": 0.01305203,
+   "mean_cost": 0.0012303,
+   "theory_cost": 0.00119693
+  },
+  {
+   "hedges": 30,
+   "error_sd": 0.008944,
+   "error_sd_se": 1.914e-05,
+   "theory_sd": 0.00922918,
+   "mean_cost": 0.00152205,
+   "theory_cost": 0.00149027
+  },
+  {
+   "hedges": 60,
+   "error_sd": 0.00638588,
+   "error_sd_se": 1.368e-05,
+   "theory_sd": 0.00652602,
+   "mean_cost": 0.00192406,
+   "theory_cost": 0.00189578
+  },
+  {
+   "hedges": 120,
+   "error_sd": 0.00454719,
+   "error_sd_se": 9.91e-06,
+   "theory_sd": 0.00461459,
+   "mean_cost": 0.00248847,
+   "theory_cost": 0.00246265
+  },
+  {
+   "hedges": 240,
+   "error_sd": 0.00323416,
+   "error_sd_se": 7.04e-06,
+   "theory_sd": 0.00326301,
+   "mean_cost": 0.00328492,
+   "theory_cost": 0.00325966
+  },
+  {
+   "hedges": 480,
+   "error_sd": 0.00228849,
+   "error_sd_se": 4.96e-06,
+   "theory_sd": 0.00230729,
+   "mean_cost": 0.00440972,
+   "theory_cost": 0.0043835
+  }
+ ]
+}

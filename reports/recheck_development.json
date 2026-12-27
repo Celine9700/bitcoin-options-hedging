@@ -1,0 +1,18 @@
+{
+ "contracts": 13552,
+ "black_rms_bp": 24.111427647211713,
+ "saved_black_rms_bp": 24.11142764721181,
+ "heston_mv_gain": -0.01021021457370952,
+ "saved_heston_mv_gain": -0.010210214573701526,
+ "largest_heston_delta_gap_in_40": 5.798742435492166e-05,
+ "worst_five_days": [
+  "2025-02-24",
+  "2025-03-01",
+  "2025-03-03",
+  "2025-11-20",
+  "2025-11-30"
+ ],
+ "their_share_of_black_squared_error": 0.2834272494123392,
+ "heston_mv_gain_without_them": -0.01954818552857729,
+ "share_of_days_heston_mv_is_better": 0.5302197802197802
+}

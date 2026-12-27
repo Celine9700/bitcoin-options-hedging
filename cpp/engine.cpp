@@ -2,6 +2,7 @@
 //   engine surfaces            rows "time expiry years k vol weight", sorted by time then years
 //   engine heston              rows "v0 kappa theta xi rho years k": call price, delta and dv for a forward of 1
 //   engine black               rows "type forward strike years vol": price, delta, vega
+//   engine simulate            discrete hedging error in a simulated Black world
 //   engine bench               speed
 #include "heston.hpp"
 #include "svi.hpp"
@@ -101,6 +102,38 @@ void price_black() {
     }
 }
 
+// Sell one at-the-money call, hedge it at N equally spaced times at its true volatility, pay a cost on every trade.
+void simulate(int paths) {
+    constexpr double years = 30.0 / 365, vol = 0.5, cost = 5.5e-4;
+    std::printf("hedges,error_sd,error_sd_se,theory_sd,mean_cost,theory_cost\n");
+    for (const int n : {1, 2, 4, 8, 15, 30, 60, 120, 240, 480}) {
+        std::mt19937_64 engine(20261225);
+        std::normal_distribution<double> normal;
+        const double h = years / n;
+        double sum = 0, square = 0, fourth = 0, paid = 0;
+        const auto start = black76::value({black76::Type::call, 1, 1, 1, years}, vol);
+        for (int i = 0; i < paths; ++i) {
+            double f = 1, delta = start.delta, cash = start.price - delta * f, fees = cost * delta;
+            for (int s = 1; s <= n; ++s) {
+                f *= std::exp(-0.5 * vol * vol * h + vol * std::sqrt(h) * normal(engine));
+                const double next = s < n ? black76::value({black76::Type::call, f, 1, 1, years - s * h}, vol).delta : 0;
+                cash -= (next - delta) * f;
+                fees += cost * std::abs(next - delta) * f;
+                delta = next;
+            }
+            const double error = cash - std::max(f - 1, 0.0);
+            sum += error, square += error * error, fourth += error * error * error * error, paid += fees;
+        }
+        const double m = sum / paths, var = square / paths - m * m, sd = std::sqrt(var);
+        // Derman and Kamal: standard deviation about sqrt(pi/4) vega vol / sqrt(N).
+        const double theory = std::sqrt(std::numbers::pi / 4) * start.vega * vol / std::sqrt(n);
+        // Expected |change in delta| per step is gamma F vol sqrt(2h/pi), and gamma F^2 averages to its starting value.
+        const double gamma = start.vega / (vol * years);
+        const double theory_cost = cost * (start.delta + 0.5 + gamma * vol * std::sqrt(2 * h / std::numbers::pi) * (n - 1));
+        std::printf("%d,%.8f,%.8f,%.8f,%.8f,%.8f\n", n, sd, std::sqrt((fourth / paths - var * var) / paths) / (2 * sd), theory, paid / paths, theory_cost);
+    }
+}
+
 void bench() {
     using clock = std::chrono::steady_clock;
     const auto time = [](const char* name, int n, auto&& f) {
@@ -143,8 +176,9 @@ int main(int argc, char** argv) {
         if (mode == "surfaces") surfaces(argc > 2 ? static_cast<unsigned>(std::stoul(argv[2])) : 2);
         else if (mode == "heston") price_heston();
         else if (mode == "black") price_black();
+        else if (mode == "simulate") simulate(argc > 2 ? std::stoi(argv[2]) : 100000);
         else if (mode == "bench") bench();
-        else return std::cerr << "modes: surfaces, heston, black, bench\n", 2;
+        else return std::cerr << "modes: surfaces, heston, black, simulate, bench\n", 2;
     } catch (const std::exception& e) {
         return std::cerr << e.what() << '\n', 1;
     }
