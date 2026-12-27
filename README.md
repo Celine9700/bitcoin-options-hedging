@@ -111,6 +111,57 @@ The saved test reports are final, so `evaluate.py test` and `volatility.py test`
 - **Fees are assumed constant.** I charge 5 basis points for perpetuals. Deribit's own listing now shows 3.5.
 - One exchange, one coin, 23 months. No real orders.
 
+## Development history
+
+The [original commits](https://github.com/Celine9700/bitcoin-options-hedging/commits/33dcf524fad2e563bb57acd65000da2695dc961f) record the December 2026 study. The [step-by-step history](https://github.com/Celine9700/bitcoin-options-hedging/commits/7cc172401e7c9e1fe484de40e5cd8cc90e256250) reconstructs the option pricers, hedge calculations and variance forecasts from that work. The dates in this sequence are illustrative.
+
+<details>
+<summary>Browse all 39 changes by date</summary>
+
+| Illustrative date | Change |
+| --- | --- |
+| [2022-03-03](https://github.com/Celine9700/bitcoin-options-hedging/commit/36a5278f18a9bb801efcf260a1e24ea82c215966) | Price calls and puts on forwards with Black-76 |
+| [2022-03-05](https://github.com/Celine9700/bitcoin-options-hedging/commit/4031ee50bcc886b00d2a2ae80eaffcd5afe07afc) | Test put-call parity and check delta and vega by repricing |
+| [2022-03-09](https://github.com/Celine9700/bitcoin-options-hedging/commit/2f20c8ca60a3050fa5f434758be195c869d81c0e) | Solve for implied volatility even at tiny premiums |
+| [2022-03-14](https://github.com/Celine9700/bitcoin-options-hedging/commit/fde776f4a22b12addddb12667c371b07b7f91a93) | Calculate prices and Greeks for a grid of strikes in NumPy |
+| [2022-03-16](https://github.com/Celine9700/bitcoin-options-hedging/commit/2e558debe6584a6902d5734cf1f6336f7f710442) | Back out implied volatility for a batch of quotes |
+| [2022-03-19](https://github.com/Celine9700/bitcoin-options-hedging/commit/4ca2d81e625dd50dd7195b8fcea0acbab95200b4) | Infer the forward from a premium quoted in bitcoin |
+| [2022-03-23](https://github.com/Celine9700/bitcoin-options-hedging/commit/1d39cf801417f7d8f192433007689b1d54a2f779) | Track option gains in dollars and perpetual gains in bitcoin |
+| [2022-04-02](https://github.com/Celine9700/bitcoin-options-hedging/commit/f83dd78abaaa20d70d1dd0623c44477f7563c3d4) | Model the volatility smile for one expiry with raw SVI |
+| [2022-04-06](https://github.com/Celine9700/bitcoin-options-hedging/commit/3c29a0579eca5a6ac20e60ad3b371527cc1e627b) | Catch butterfly and calendar arbitrage in SVI curves |
+| [2022-04-10](https://github.com/Celine9700/bitcoin-options-hedging/commit/e2ff42f5f77885221b6aca1370e0bf51fad2564d) | Add a Nelder-Mead search for the five SVI parameters |
+| [2022-04-15](https://github.com/Celine9700/bitcoin-options-hedging/commit/79f082c5cbf2e9968715b0c138dcd7bb53b2942d) | Start SVI fits with both positive and negative skew |
+| [2022-04-16](https://github.com/Celine9700/bitcoin-options-hedging/commit/07023e1d9cc533a48a670eb716ae1800e8b1ad6f) | Ask the SVI fitter to recognize its own smile |
+| [2022-04-19](https://github.com/Celine9700/bitcoin-options-hedging/commit/a9c7aa364d0b86ab5368ea85678305cc23dcd7db) | Compute SVI variance and its slope in NumPy |
+| [2022-05-02](https://github.com/Celine9700/bitcoin-options-hedging/commit/b52e2d09c5ea96f37e37d0bd4c910f62a384c5ad) | Compute Heston's log characteristic function and mean variance |
+| [2022-05-06](https://github.com/Celine9700/bitcoin-options-hedging/commit/29726c43c5b1b3f8607ee1d0d4b15c9d4460cbd7) | Generate Gauss-Legendre nodes and weights for integration |
+| [2022-05-12](https://github.com/Celine9700/bitcoin-options-hedging/commit/f9842e66632d5fcf91a0af5fd0a38ab935e6b032) | Reuse Heston pricing terms across strikes at one expiry |
+| [2022-05-14](https://github.com/Celine9700/bitcoin-options-hedging/commit/a4157063a9a2a1f6fb3b83b08e18c257a1fae3cd) | Check Heston calls and puts against Alan Lewis's prices |
+| [2022-05-18](https://github.com/Celine9700/bitcoin-options-hedging/commit/344f763fdfc7eb375e6eb6987a7d16882a63a817) | Test Heston sensitivities and the constant-volatility limit |
+| [2022-05-24](https://github.com/Celine9700/bitcoin-options-hedging/commit/bbc2985f6e6980fd4c4c2501ea8276a40e468b0b) | Cross-check Heston call prices with Monte Carlo paths |
+| [2022-06-02](https://github.com/Celine9700/bitcoin-options-hedging/commit/a3cdc8e28a492608a3c7abcfd3a27ebe646eafa5) | Calibrate one Heston model across expiries |
+| [2022-06-05](https://github.com/Celine9700/bitcoin-options-hedging/commit/6a9744b913f0b409b8186e8ab0610b92ac8507e9) | Recover Heston parameters from synthetic option quotes |
+| [2024-01-09](https://github.com/Celine9700/bitcoin-options-hedging/commit/9a580928545d01772982e20bfbb1db2a1637de7f) | Price batches of options from the command line and emit CSV |
+| [2024-01-13](https://github.com/Celine9700/bitcoin-options-hedging/commit/86139e29b2e51ae624c4ed89f63470fbf40dbc78) | Check Black prices across C++, NumPy and direct integration |
+| [2024-01-18](https://github.com/Celine9700/bitcoin-options-hedging/commit/1ef76134bf617d0c3b702f32121e5344d949922e) | Verify Heston prices and deltas with a second formula |
+| [2024-01-24](https://github.com/Celine9700/bitcoin-options-hedging/commit/b3486190532ab225ca534338b697ccc34ce4793e) | Fit volatility surfaces in parallel across market snapshots |
+| [2024-01-26](https://github.com/Celine9700/bitcoin-options-hedging/commit/5028e49fbc17270d055e7309a66f350789e6af42) | Benchmark the C++ pricers and surface fits |
+| [2024-02-02](https://github.com/Celine9700/bitcoin-options-hedging/commit/9ca4f3cd1991a9364e12413604e109261261c210) | Check a bitcoin hedge by hand in both currencies |
+| [2024-02-08](https://github.com/Celine9700/bitcoin-options-hedging/commit/49fb5de0ed4a8b96f7f2c19846c39bbac10b4ac1) | Run an inverse perpetual hedge through option settlement |
+| [2024-02-10](https://github.com/Celine9700/bitcoin-options-hedging/commit/5a1793360b8819aa162b12011be13c95ce5bc211) | Check funding and fees down to the closing trade |
+| [2024-02-15](https://github.com/Celine9700/bitcoin-options-hedging/commit/29bb7f15634b98d806e57985a7776b5bdb323ed4) | Adjust delta for the slope of the volatility smile |
+| [2024-02-21](https://github.com/Celine9700/bitcoin-options-hedging/commit/d668f4bb5a50783cce312ebad5e75963988a26a4) | Learn separate delta corrections for calls and puts |
+| [2024-02-23](https://github.com/Celine9700/bitcoin-options-hedging/commit/e935547e18056f69543e5e0fa126986cb86be213) | Make sure tomorrow's prices can't change today's hedge |
+| [2024-03-04](https://github.com/Celine9700/bitcoin-options-hedging/commit/a4413db403e76749e9a87757776cae7f5678cdaf) | Give each day one vote and average the worst losses |
+| [2024-03-07](https://github.com/Celine9700/bitcoin-options-hedging/commit/7fb977a3abc363ab68e9cd9806e9c7cfb8355c48) | Estimate uncertainty in hedge gains with a block bootstrap |
+| [2024-03-11](https://github.com/Celine9700/bitcoin-options-hedging/commit/a1712e8a74103ed037cafcf833bbfb284f09d885) | Adjust p-values across hedge comparisons with Holm's method |
+| [2024-03-19](https://github.com/Celine9700/bitcoin-options-hedging/commit/1dca3fcb37a9395aa005cfa825b76fc435f069ae) | Pair trailing variance averages with future targets |
+| [2024-03-26](https://github.com/Celine9700/bitcoin-options-hedging/commit/33a545f6e139615de5d20960fd01c19d9a0f7d62) | Fit log variance using only completed forecast windows |
+| [2024-04-04](https://github.com/Celine9700/bitcoin-options-hedging/commit/d2b6e4b31e41bf951e8a1bc30b82eabdcaf8b1ef) | Update GARCH variance daily and refit every 30 days |
+| [2024-04-09](https://github.com/Celine9700/bitcoin-options-hedging/commit/7cc172401e7c9e1fe484de40e5cd8cc90e256250) | Compare variance forecasts with HAR by horizon |
+
+</details>
+
 ## License
 
 Copyright 2026 Celine Sana. The [Apache License 2.0](LICENSE) covers the original source code, tests and build scripts, subject to the exclusions below. See [NOTICE](NOTICE) for attribution.
